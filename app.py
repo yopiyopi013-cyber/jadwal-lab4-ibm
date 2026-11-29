@@ -172,6 +172,29 @@ def delete_booking(tanggal_iso, jam_ke):
             ws.delete_rows(idx)
             break
 
+def delete_bookings_by_month(target_bulan_tahun):
+    ws = get_worksheet()
+    all_rows = ws.get_all_values()
+    if len(all_rows) <= 1:
+        return 0
+
+    header = all_rows[0]
+    remaining_rows = [header]
+    deleted_count = 0
+
+    for row in all_rows[1:]:
+        bulan_val = row[1].strip() if len(row) >= 2 else ""
+        if bulan_val == target_bulan_tahun:
+            deleted_count += 1
+        else:
+            remaining_rows.append(row)
+
+    if deleted_count > 0:
+        ws.clear()
+        ws.update("A1", remaining_rows, value_input_option="USER_ENTERED")
+
+    return deleted_count
+
 # ==========================================
 # GENERATE KALENDER (DES 2026 - DES 2027)
 # ==========================================
@@ -240,7 +263,7 @@ with st.expander("🔐 Akses Admin (Edit & Hapus Jadwal)", expanded=False):
             else:
                 st.error("Password Admin salah!")
     else:
-        st.success("✅ Mode Admin Aktif — Anda bisa mengedit dan menghapus jadwal.")
+        st.success("✅ Mode Admin Aktif — Anda bisa mengedit dan menghapus jadwal satuan maupun per bulan.")
         if st.button("Keluar dari Mode Admin", key="btn_main_logout"):
             st.session_state.is_admin = False
             st.rerun()
@@ -410,5 +433,26 @@ bulan_bookings = [
 if bulan_bookings:
     df_rekap_bulan = pd.DataFrame(bulan_bookings)
     st.dataframe(df_rekap_bulan, use_container_width=True, hide_index=True)
+
+    # Fitur Hapus Semua Data Bulan Terpilih (Khusus Admin)
+    if st.session_state.is_admin:
+        with st.expander(f"🗑️ Hapus Semua Data Booking Bulan {selected_bulan} (Khusus Admin)", expanded=False):
+            st.warning(f"Perhatian: Tindakan ini akan menghapus **{len(bulan_bookings)} data booking** pada bulan **{selected_bulan}** secara permanen dari Google Sheets.")
+            konfirmasi_hapus_bulan = st.checkbox(
+                f"Saya yakin ingin menghapus semua data booking bulan {selected_bulan}",
+                key=f"confirm_del_{selected_bulan}"
+            )
+            if st.button(
+                f"🗑️ Kosongkan Semua Data Bulan {selected_bulan}",
+                type="primary",
+                disabled=not konfirmasi_hapus_bulan,
+                use_container_width=True
+            ):
+                try:
+                    jml = delete_bookings_by_month(selected_bulan)
+                    st.success(f"✅ Berhasil menghapus {jml} data booking bulan {selected_bulan} dari Google Sheets.")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Gagal menghapus data bulanan: {e}")
 else:
     st.info(f"Belum ada bookingan yang tersimpan pada bulan **{selected_bulan}**.")
