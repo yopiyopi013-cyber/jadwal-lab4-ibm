@@ -1,7 +1,6 @@
 import streamlit as st
 import pandas as pd
-import gspread
-from google.oauth2.service_account import Credentials
+import sqlite3
 from datetime import date, timedelta, datetime
 
 # ==========================================
@@ -15,19 +14,7 @@ st.set_page_config(
 )
 
 ADMIN_PASSWORD = "adminibm2026"  # <-- Ganti password admin di sini
-SPREADSHEET_NAME = "Booking_Lab4_SMA_Putra_IBM"
-WORKSHEET_NAME = "Sheet1"
-
-COLUMNS = [
-    "tanggal",
-    "bulan_tahun",
-    "jam_ke",
-    "kelas",
-    "pelajaran",
-    "guru",
-    "materi",
-    "diperbarui_pada"
-]
+DB_FILE = "booking_lab4_ibm_v5.db"
 
 JADWAL_SLOT = [
     {"jam_ke": "1", "waktu": "07.00-07.40", "is_istirahat": False},
@@ -89,99 +76,77 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==========================================
-# FUNGSI DATABASE (GOOGLE SHEETS)
+# FUNGSI DATABASE (SQLITE)
 # ==========================================
-@st.cache_resource
-def get_worksheet():
-    scopes = [
-        "https://www.googleapis.com/auth/spreadsheets",
-        "https://www.googleapis.com/auth/drive"
-    ]
-    creds_dict = dict(st.secrets["gcp_service_account"])
-    creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
-    client = gspread.authorize(creds)
-    spreadsheet = client.open(SPREADSHEET_NAME)
-    ws = spreadsheet.worksheet(WORKSHEET_NAME)
-
-    first_row = ws.row_values(1)
-    if not first_row:
-        ws.append_row(COLUMNS)
-    return ws
-
 def init_db():
-    get_worksheet()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS bookings_v5 (
+            tanggal TEXT,
+            bulan_tahun TEXT,
+            jam_ke TEXT,
+            kelas TEXT,
+            pelajaran TEXT,
+            guru TEXT,
+            materi TEXT,
+            diperbarui_pada TEXT,
+            PRIMARY KEY (tanggal, jam_ke)
+        )
+    ''')
+    conn.commit()
+    conn.close()
 
 def get_all_bookings():
-    ws = get_worksheet()
-    records = ws.get_all_records(expected_headers=COLUMNS)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("""
+        SELECT tanggal, bulan_tahun, jam_ke, kelas, pelajaran, guru, materi, diperbarui_pada
+        FROM bookings_v5
+        ORDER BY tanggal ASC, CAST(jam_ke AS INTEGER) ASC
+    """)
+    rows = c.fetchall()
+    conn.close()
     data = {}
-    for r in records:
-        tgl = str(r.get("tanggal", "")).strip()
-        jam = str(r.get("jam_ke", "")).strip()
-        if tgl and jam:
-            data[(tgl, jam)] = {
-                "tanggal": tgl,
-                "bulan_tahun": str(r.get("bulan_tahun", "")).strip(),
-                "jam_ke": jam,
-                "kelas": str(r.get("kelas", "")).strip(),
-                "pelajaran": str(r.get("pelajaran", "")).strip(),
-                "guru": str(r.get("guru", "")).strip(),
-                "materi": str(r.get("materi", "")).strip(),
-                "diperbarui_pada": str(r.get("diperbarui_pada", "")).strip()
-            }
-
-    sorted_keys = sorted(
-        data.keys(),
-        key=lambda k: (k[0], int(k[1]) if k[1].isdigit() else 999)
-    )
-    return {k: data[k] for k in sorted_keys}
+    for r in rows:
+        data[(r[0], r[2])] = {
+            "tanggal": r[0],
+            "bulan_tahun": r[1],
+            "jam_ke": r[2],
+            "kelas": r[3],
+            "pelajaran": r[4],
+            "guru": r[5],
+            "materi": r[6],
+            "diperbarui_pada": r[7]
+        }
+    return data
 
 def save_booking(tanggal_iso, bulan_tahun, jam_ke, kelas, pelajaran, guru, materi):
-    ws = get_worksheet()
     waktu_simpan = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    jam_str = str(jam_ke).strip()
-
-    row_values = [
-        str(tanggal_iso).strip(),
-        str(bulan_tahun).strip(),
-        jam_str,
-        kelas.strip(),
-        pelajaran.strip(),
-        guru.strip(),
-        materi.strip(),
-        waktu_simpan
-    ]
-
-    all_values = ws.get_all_values()
-    target_row_idx = None
-    for idx, row in enumerate(all_values[1:], start=2):
-        row_tgl = row[0].strip() if len(row) > 0 else ""
-        row_jam = row[2].strip() if len(row) > 2 else ""
-        if row_tgl == str(tanggal_iso).strip() and row_jam == jam_str:
-            target_row_idx = idx
-            break
-
-    if target_row_idx:
-        ws.update(f"A{target_row_idx}:H{target_row_idx}", [row_values])
-    else:
-        ws.append_row(row_values, value_input_option="USER_ENTERED")
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute('''
+        INSERT INTO bookings_v5 (tanggal, bulan_tahun, jam_ke, kelas, pelajaran, guru, materi, diperbarui_pada)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(tanggal, jam_ke) DO UPDATE SET
+            bulan_tahun=excluded.bulan_tahun,
+            kelas=excluded.kelas,
+            pelajaran=excluded.pelajaran,
+            guru=excluded.guru,
+            materi=excluded.materi,
+            diperbarui_pada=excluded.diperbarui_pada
+    ''', (tanggal_iso, bulan_tahun, str(jam_ke), kelas.strip(), pelajaran.strip(), guru.strip(), materi.strip(), waktu_simpan))
+    conn.commit()
+    conn.close()
 
 def delete_booking(tanggal_iso, jam_ke):
-    ws = get_worksheet()
-    jam_str = str(jam_ke).strip()
-    all_values = ws.get_all_values()
-    for idx, row in enumerate(all_values[1:], start=2):
-        row_tgl = row[0].strip() if len(row) > 0 else ""
-        row_jam = row[2].strip() if len(row) > 2 else ""
-        if row_tgl == str(tanggal_iso).strip() and row_jam == jam_str:
-            ws.delete_rows(idx)
-            break
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("DELETE FROM bookings_v5 WHERE tanggal = ? AND jam_ke = ?", (tanggal_iso, str(jam_ke)))
+    conn.commit()
+    conn.close()
 
-try:
-    init_db()
-except Exception as e:
-    st.error(f"❌ Gagal terhubung ke Google Sheets: {e}")
-    st.stop()
+init_db()
 
 # ==========================================
 # GENERATE KALENDER (DES 2026 - DES 2027)
@@ -412,4 +377,4 @@ if bulan_bookings:
     df_rekap_bulan = pd.DataFrame(bulan_bookings)
     st.dataframe(df_rekap_bulan, use_container_width=True, hide_index=True)
 else:
-    st.info(f"Belum ada bookingan yang tersimpan pada bulan **{selected_bulan}**")
+    st.info(f"Belum ada bookingan yang tersimpan pada bulan **{selected_bulan}**.")
