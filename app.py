@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
-import sqlite3
+import gspread
+from google.oauth2.service_account import Credentials
 from datetime import date, timedelta, datetime
 
 # ==========================================
@@ -14,7 +15,13 @@ st.set_page_config(
 )
 
 ADMIN_PASSWORD = "adminibm2026"  # <-- Ganti password admin di sini
-DB_FILE = "booking_lab4_ibm_v5.db"
+SHEET_NAME = "Booking_Lab4_SMA_Putra_IBM"
+WORKSHEET_NAME = "Sheet1"
+
+SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive",
+]
 
 JADWAL_SLOT = [
     {"jam_ke": "1", "waktu": "07.00-07.40", "is_istirahat": False},
@@ -76,77 +83,94 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==========================================
-# FUNGSI DATABASE (SQLITE)
+# FUNGSI KONEKSI & DATABASE GOOGLE SHEETS
 # ==========================================
-def init_db():
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    c.execute('''
-        CREATE TABLE IF NOT EXISTS bookings_v5 (
-            tanggal TEXT,
-            bulan_tahun TEXT,
-            jam_ke TEXT,
-            kelas TEXT,
-            pelajaran TEXT,
-            guru TEXT,
-            materi TEXT,
-            diperbarui_pada TEXT,
-            PRIMARY KEY (tanggal, jam_ke)
-        )
-    ''')
-    conn.commit()
-    conn.close()
+@st.cache_resource
+def get_worksheet():
+    raw_info = st.secrets.get("gcp_service_account", st.secrets)
+    info = dict(raw_info)
+
+    if "private_key" in info and isinstance(info["private_key"], str):
+        pk = info["private_key"].strip()
+        pk = pk.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
+        if not pk.endswith("\n"):
+            pk += "\n"
+        info["private_key"] = pk
+
+    creds = Credentials.from_service_account_info(info, scopes=SCOPES)
+    client = gspread.authorize(creds)
+    spreadsheet = client.open(SHEET_NAME)
+    ws = spreadsheet.worksheet(WORKSHEET_NAME)
+
+    expected_headers = [
+        "tanggal", "bulan_tahun", "jam_ke", "kelas",
+        "pelajaran", "guru", "materi", "diperbarui_pada"
+    ]
+    current_headers = ws.row_values(1)
+    if current_headers != expected_headers:
+        if not current_headers:
+            ws.append_row(expected_headers)
+        else:
+            ws.update("A1:H1", [expected_headers])
+    return ws
 
 def get_all_bookings():
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    c.execute("""
-        SELECT tanggal, bulan_tahun, jam_ke, kelas, pelajaran, guru, materi, diperbarui_pada
-        FROM bookings_v5
-        ORDER BY tanggal ASC, CAST(jam_ke AS INTEGER) ASC
-    """)
-    rows = c.fetchall()
-    conn.close()
+    ws = get_worksheet()
+    records = ws.get_all_records()
     data = {}
-    for r in rows:
-        data[(r[0], r[2])] = {
-            "tanggal": r[0],
-            "bulan_tahun": r[1],
-            "jam_ke": r[2],
-            "kelas": r[3],
-            "pelajaran": r[4],
-            "guru": r[5],
-            "materi": r[6],
-            "diperbarui_pada": r[7]
-        }
+    for r in records:
+        tgl = str(r.get("tanggal", "")).strip()
+        jam = str(r.get("jam_ke", "")).strip()
+        if tgl and jam:
+            data[(tgl, jam)] = {
+                "tanggal": tgl,
+                "bulan_tahun": str(r.get("bulan_tahun", "")).strip(),
+                "jam_ke": jam,
+                "kelas": str(r.get("kelas", "")).strip(),
+                "pelajaran": str(r.get("pelajaran", "")).strip(),
+                "guru": str(r.get("guru", "")).strip(),
+                "materi": str(r.get("materi", "")).strip(),
+                "diperbarui_pada": str(r.get("diperbarui_pada", "")).strip(),
+            }
     return data
 
 def save_booking(tanggal_iso, bulan_tahun, jam_ke, kelas, pelajaran, guru, materi):
+    ws = get_worksheet()
     waktu_simpan = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    c.execute('''
-        INSERT INTO bookings_v5 (tanggal, bulan_tahun, jam_ke, kelas, pelajaran, guru, materi, diperbarui_pada)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(tanggal, jam_ke) DO UPDATE SET
-            bulan_tahun=excluded.bulan_tahun,
-            kelas=excluded.kelas,
-            pelajaran=excluded.pelajaran,
-            guru=excluded.guru,
-            materi=excluded.materi,
-            diperbarui_pada=excluded.diperbarui_pada
-    ''', (tanggal_iso, bulan_tahun, str(jam_ke), kelas.strip(), pelajaran.strip(), guru.strip(), materi.strip(), waktu_simpan))
-    conn.commit()
-    conn.close()
+    jam_str = str(jam_ke).strip()
+    row_values = [
+        tanggal_iso,
+        bulan_tahun,
+        jam_str,
+        kelas.strip(),
+        pelajaran.strip(),
+        guru.strip(),
+        materi.strip(),
+        waktu_simpan,
+    ]
+
+    all_rows = ws.get_all_values()
+    target_row_idx = None
+    for idx in range(2, len(all_rows) + 1):
+        row = all_rows[idx - 1]
+        if len(row) >= 3 and row[0].strip() == tanggal_iso and row[2].strip() == jam_str:
+            target_row_idx = idx
+            break
+
+    if target_row_idx is not None:
+        ws.update(f"A{target_row_idx}:H{target_row_idx}", [row_values])
+    else:
+        ws.append_row(row_values, value_input_option="USER_ENTERED")
 
 def delete_booking(tanggal_iso, jam_ke):
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    c.execute("DELETE FROM bookings_v5 WHERE tanggal = ? AND jam_ke = ?", (tanggal_iso, str(jam_ke)))
-    conn.commit()
-    conn.close()
-
-init_db()
+    ws = get_worksheet()
+    jam_str = str(jam_ke).strip()
+    all_rows = ws.get_all_values()
+    for idx in range(2, len(all_rows) + 1):
+        row = all_rows[idx - 1]
+        if len(row) >= 3 and row[0].strip() == tanggal_iso and row[2].strip() == jam_str:
+            ws.delete_rows(idx)
+            break
 
 # ==========================================
 # GENERATE KALENDER (DES 2026 - DES 2027)
@@ -246,7 +270,11 @@ with col_mode:
         horizontal=False
     )
 
-bookings_data = get_all_bookings()
+try:
+    bookings_data = get_all_bookings()
+except Exception as e:
+    st.error(f"Gagal terhubung ke Google Sheets: {e}")
+    st.stop()
 
 st.divider()
 
@@ -341,15 +369,21 @@ if not is_selected_jumat:
             if not in_kelas.strip() or not in_pelajaran.strip() or not in_guru.strip() or not in_materi.strip():
                 st.error("⚠️ Harap isi semua kolom: KELAS, PELAJARAN, GURU, dan MATERI.")
             else:
-                save_booking(selected_tgl_iso, selected_bulan, jam_ke_terpilih, in_kelas, in_pelajaran, in_guru, in_materi)
-                st.success(f"✅ Booking tersimpan untuk {selected_tgl_label} — Jam ke-{jam_ke_terpilih}!")
-                st.rerun()
+                try:
+                    save_booking(selected_tgl_iso, selected_bulan, jam_ke_terpilih, in_kelas, in_pelajaran, in_guru, in_materi)
+                    st.success(f"✅ Booking tersimpan ke Google Sheets untuk {selected_tgl_label} — Jam ke-{jam_ke_terpilih}!")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Gagal menyimpan ke Google Sheets: {e}")
 
     if st.session_state.is_admin and existing_item:
         if st.button(f"🗑️ Hapus Booking Jam ke-{jam_ke_terpilih}", type="secondary", use_container_width=True):
-            delete_booking(selected_tgl_iso, jam_ke_terpilih)
-            st.warning("Booking telah dihapus oleh Admin.")
-            st.rerun()
+            try:
+                delete_booking(selected_tgl_iso, jam_ke_terpilih)
+                st.warning("Booking telah dihapus dari Google Sheets oleh Admin.")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Gagal menghapus dari Google Sheets: {e}")
 
 st.divider()
 
@@ -357,7 +391,7 @@ st.divider()
 # REKAP SEMUA BOOKINGAN TERSIMPAN DALAM 1 BULAN
 # ==========================================
 st.subheader(f"🗂️ Semua Bookingan Tersimpan — {selected_bulan}")
-st.caption("Menampilkan seluruh jadwal yang tersimpan di database untuk bulan terpilih agar mudah dilihat siapa saja.")
+st.caption("Menampilkan seluruh jadwal yang tersimpan di Google Sheets untuk bulan terpilih agar mudah dilihat siapa saja.")
 
 bulan_bookings = [
     {
