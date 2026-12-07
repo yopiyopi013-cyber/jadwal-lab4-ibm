@@ -250,11 +250,7 @@ with st.sidebar:
 # ==========================================
 # HEADER UTAMA
 # ==========================================
-st.markdown(
-    """
-    <div style="text-align:center; margin-bottom:2px; font-size:14px; color:#333;">
-     Dibuat Oleh <b style="color:white;">"Yopi Herlan. S.H.I"</b>
-    </div>
+st.markdown('<div style="text-align:center; font-size:20px; font-weight:bold; color:#FFFF00; text-shadow: 1px 1px 2px black;">Dibuat Oleh <b>"Yopi Herlan. S.H.I"</b></div>', unsafe_allow_html=True)
     """,
     unsafe_allow_html=True
 )
