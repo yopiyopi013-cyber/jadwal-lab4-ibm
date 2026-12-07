@@ -252,7 +252,7 @@ with st.sidebar:
 # ==========================================
 st.markdown(
     """
-    <div style="text-align:center; margin-bottom:2px; font-size:14px; color:white;">
+    <div style="text-align:center; margin-bottom:2px; font-size:14px; color:#333;">
      Dibuat Oleh <b style="color:white;">"Yopi Herlan. S.H.I"</b>
     </div>
     """,
