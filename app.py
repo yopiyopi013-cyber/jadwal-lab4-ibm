@@ -252,8 +252,8 @@ with st.sidebar:
 # ==========================================
 st.markdown(
     """
-    <div style="text-align:center; margin-bottom:2px; font-size:14px; color:#333;">
-     Dibuat Oleh <b style="color:black;">"Yopi Herlan. S.H.I"</b>
+    <div style="text-align:center; margin-bottom:2px; font-size:14px; color:white;">
+     Dibuat Oleh <b style="color:white;">"Yopi Herlan. S.H.I"</b>
     </div>
     """,
     unsafe_allow_html=True
