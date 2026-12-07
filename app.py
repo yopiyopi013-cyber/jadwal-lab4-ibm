@@ -13,7 +13,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed"
 )
-
+st.markdown('<div style="text-align:center; font-size:16px; color:white;">Dibuat Oleh <b>"Yopi Herlan. S.H.I"</b></div>', unsafe_allow_html=True)
 ADMIN_PASSWORD = "adminibm2026"  # <-- Ganti password admin di sini
 SHEET_NAME = "Booking_Lab4_SMA_Putra_IBM"
 WORKSHEET_NAME = "Sheet1"
