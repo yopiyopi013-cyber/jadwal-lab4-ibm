@@ -251,9 +251,6 @@ with st.sidebar:
 # HEADER UTAMA
 # ==========================================
 st.markdown('<div style="text-align:center; font-size:20px; font-weight:bold; color:#FFFF00; text-shadow: 1px 1px 2px black;">Dibuat Oleh <b>"Yopi Herlan. S.H.I"</b></div>', unsafe_allow_html=True)
-    """,
-    unsafe_allow_html=True
-)
 st.title("💻 Booking Lab Komputer 4")
 st.caption("SMA Putra IBM • Desember 2026 – Desember 2027 • Jumat Libur • Minggu Masuk")
 
